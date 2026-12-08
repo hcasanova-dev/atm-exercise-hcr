@@ -4,10 +4,20 @@ import './App.css'
 
 type Account = { id: number; accountNumber: string; accountName: string; balance: number }
 type Transaction = { id: number; transactionType: 'Deposit' | 'Withdrawal' | 'Transfer'; amount: number; description: string; createdAt: string; sourceAccountName?: string; destinationAccountName?: string }
+type ApiTransaction = Omit<Transaction, 'transactionType'> & { transactionType: number }
 type Operation = 'deposit' | 'withdraw' | 'transfer'
 
 const apiUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api'
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+function toTransaction(transaction: ApiTransaction): Transaction {
+  switch (transaction.transactionType) {
+    case 0: return { ...transaction, transactionType: 'Deposit' }
+    case 1: return { ...transaction, transactionType: 'Withdrawal' }
+    case 2: return { ...transaction, transactionType: 'Transfer' }
+    default: throw new Error(`Unknown transaction type: ${transaction.transactionType}`)
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, { headers: { 'Content-Type': 'application/json' }, ...options })
@@ -31,9 +41,10 @@ function App() {
   const [submitting, setSubmitting] = useState(false)
 
   const loadData = async () => {
-    const [loadedAccounts, loadedTransactions] = await Promise.all([request<Account[]>('/accounts'), request<Transaction[]>('/transactions')])
+    const [loadedAccounts, loadedTransactions] = await Promise.all([request<Account[]>('/accounts'), request<ApiTransaction[]>('/transactions')])
+    const mappedTransactions = loadedTransactions.map(toTransaction)
     setAccounts(loadedAccounts)
-    setTransactions(loadedTransactions)
+    setTransactions(mappedTransactions)
     if (!accountId && loadedAccounts[0]) setAccountId(String(loadedAccounts[0].id))
     if (!destinationId && loadedAccounts[1]) setDestinationId(String(loadedAccounts[1].id))
   }
@@ -49,7 +60,13 @@ function App() {
     try {
       const body = operation === 'transfer' ? { sourceAccountId: Number(accountId), destinationAccountId: Number(destinationId), amount: numericAmount } : { accountId: Number(accountId), amount: numericAmount }
       await request(`/transactions/${operation}`, { method: 'POST', body: JSON.stringify(body) })
-      await loadData(); setAmount(''); setMessage(`${operation[0].toUpperCase()}${operation.slice(1)} completed.`)
+      setAmount('')
+      setMessage(`${operation[0].toUpperCase()}${operation.slice(1)} completed.`)
+      try {
+        await loadData()
+      } catch {
+        setError('The transaction completed, but balances and history could not be refreshed. Refresh the page before making another transaction.')
+      }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The operation could not be completed.') } finally { setSubmitting(false) }
   }
 

@@ -107,9 +107,11 @@ dotnet test tests/ATM.UnitTests/ATM.UnitTests.csproj
 Set-Location frontend
 npx tsc -b
 npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-The test suite covers domain balance rules, deposits, withdrawals, insufficient funds, transfers, invalid amounts, transaction history, rollback after a persistence failure, and API error handling.
+The test suite covers domain balance rules, deposits, withdrawals, insufficient funds, transfers, invalid amounts, transaction history, rollback after a persistence failure, and API error handling. The Playwright tests start the API with an isolated temporary SQLite database and exercise transaction history and a failed refresh in a browser.
 
 ## Architectural Decisions and Trade-offs
 
@@ -122,4 +124,4 @@ The test suite covers domain balance rules, deposits, withdrawals, insufficient 
 
 ## Limitations and Future Improvements
 
-Authentication, authorization, multi-user support, idempotency keys, richer audit logging, server-grade concurrency control, database migrations, and production deployment configuration are intentionally out of scope. The API currently allows any CORS origin for local development and should be restricted before deployment.
+Authentication, authorization, multi-user support, idempotency keys, richer audit logging, server-grade concurrency control, database migrations, and production deployment configuration are intentionally out of scope. Define and enforce monetary limits for transaction amounts and account balances, including safe handling of overflow and frontend numeric precision. The API currently allows any CORS origin for local development and should be restricted before deployment.
