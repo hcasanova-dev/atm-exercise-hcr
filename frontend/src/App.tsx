@@ -106,7 +106,7 @@ function App() {
   }
 
   return <main className="shell">
-    <header className="topbar"><div><span className="eyebrow">PRIVATE BANKING / ATM 01</span><h1>Clearwater</h1></div></header>
+    <header className="topbar"><div><span className="eyebrow">PRIVATE BANKING / ATM 01</span></div></header>
     <section className="intro"><div><p className="eyebrow">{date.format(today)}</p><h2>Your money, in view.</h2></div><p className="intro-copy">A quiet place to manage your everyday balance.</p></section>
     {error && <div className="notice error">{error}</div>}{message && <div className="notice success">{message}</div>}
     <section className="accounts">{loading ? <div className="empty">Loading accounts...</div> : !dataLoaded ? <div className="empty">Accounts could not be loaded. <button type="button" onClick={retryLoad}>Try again</button></div> : accounts.length === 0 ? <div className="empty">No accounts available.</div> : accounts.map((account, index) => <article className={`account account-${index + 1}`} key={account.id}><div className="account-top"><span>{index === 0 ? 'PRIMARY' : 'RESERVE'}</span><span>•••• {account.accountNumber.slice(-4)}</span></div><div><p>{account.accountName}</p><strong>{money.format(account.balance)}</strong></div><div className="account-foot"><span>USD available</span><span>Account {account.accountNumber}</span></div></article>)}</section>
