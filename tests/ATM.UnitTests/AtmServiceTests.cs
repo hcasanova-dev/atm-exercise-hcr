@@ -35,13 +35,31 @@ public sealed class AtmServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sqlite_runtime_is_new_enough_to_address_cve_2025_6965()
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT sqlite_version()";
+        var version = Assert.IsType<string>(await command.ExecuteScalarAsync());
+
+        Assert.True(Version.Parse(version) >= new Version(3, 50, 2), $"SQLite {version} is older than 3.50.2.");
+    }
+
+    [Fact]
     public async Task Deposit_increases_balance_and_creates_history()
     {
-        await service.DepositAsync(new AccountAmountRequest(1, 125.50m, null), CancellationToken.None);
+        var result = await service.DepositAsync(new AccountAmountRequest(1, 125.50m, null), CancellationToken.None);
 
         var account = await db.Accounts.SingleAsync(account => account.Id == 1);
+        var persisted = await db.Transactions.SingleAsync();
         Assert.Equal(1125.50m, account.Balance);
-        Assert.Equal(1, await db.Transactions.CountAsync());
+        Assert.Equal(persisted.Id, result.Id);
+        Assert.Equal(TransactionType.Deposit, result.TransactionType);
+        Assert.Equal(125.50m, result.Amount);
+        Assert.Equal("Deposit for Checking", result.Description);
+        Assert.Null(result.SourceAccountId);
+        Assert.Null(result.SourceAccountName);
+        Assert.Equal(1, result.DestinationAccountId);
+        Assert.Equal("Checking", result.DestinationAccountName);
     }
 
     [Fact]
@@ -64,11 +82,31 @@ public sealed class AtmServiceTests : IAsyncLifetime
     [Fact]
     public async Task Transfer_moves_money_and_creates_history()
     {
-        await service.TransferAsync(new TransferRequest(1, 2, 250m, null), CancellationToken.None);
+        var result = await service.TransferAsync(new TransferRequest(1, 2, 250m, null), CancellationToken.None);
 
         Assert.Equal(750m, (await db.Accounts.FindAsync(1))!.Balance);
         Assert.Equal(2250m, (await db.Accounts.FindAsync(2))!.Balance);
         Assert.Equal(1, await db.Transactions.CountAsync());
+        Assert.Equal(1, result.SourceAccountId);
+        Assert.Equal("Checking", result.SourceAccountName);
+        Assert.Equal(2, result.DestinationAccountId);
+        Assert.Equal("Savings", result.DestinationAccountName);
+    }
+
+    [Fact]
+    public async Task Account_queries_return_details_without_tracking()
+    {
+        db.ChangeTracker.Clear();
+
+        var accounts = await service.GetAccountsAsync(CancellationToken.None);
+        var account = await service.GetAccountAsync(1, CancellationToken.None);
+
+        Assert.Equal(new[] { 1, 2 }, accounts.Select(item => item.Id));
+        Assert.Equal("10000001", account.AccountNumber);
+        Assert.Equal("Checking", account.AccountName);
+        Assert.Equal(1000m, account.Balance);
+        Assert.Empty(db.ChangeTracker.Entries());
+        await Assert.ThrowsAsync<AccountNotFoundException>(() => service.GetAccountAsync(99, CancellationToken.None));
     }
 
     [Fact]
@@ -117,6 +155,8 @@ public sealed class AtmServiceTests : IAsyncLifetime
         Assert.Equal(new[] { transfer.Id, deposit.Id }, allTransactions.Select(transaction => transaction.Id));
         Assert.Equal("Checking", allTransactions[0].SourceAccountName);
         Assert.Equal("Savings", allTransactions[0].DestinationAccountName);
+        Assert.Null(allTransactions[1].SourceAccountName);
+        Assert.Equal("Checking", allTransactions[1].DestinationAccountName);
         Assert.Single(savingsTransactions);
         Assert.Equal(transfer.Id, savingsTransactions[0].Id);
         await Assert.ThrowsAsync<AccountNotFoundException>(() => service.GetTransactionsAsync(99, CancellationToken.None));

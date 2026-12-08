@@ -11,33 +11,25 @@ public sealed class AtmService(
     ITransactionRepository transactionRepository,
     IAtmUnitOfWork unitOfWork) : IAtmService
 {
-    public async Task<IReadOnlyList<AccountDto>> GetAccountsAsync(CancellationToken cancellationToken)
-        => (await accountRepository.GetAllAsync(cancellationToken))
-            .Select(account => new AccountDto(account.Id, account.AccountNumber, account.AccountName, account.Balance, account.CreatedAt))
-            .ToList();
+    public Task<IReadOnlyList<AccountDto>> GetAccountsAsync(CancellationToken cancellationToken)
+        => accountRepository.GetAllAsync(cancellationToken);
 
     public async Task<AccountDto> GetAccountAsync(int id, CancellationToken cancellationToken)
     {
-        var account = await accountRepository.GetByIdAsync(id, cancellationToken)
+        return await accountRepository.GetByIdAsync(id, cancellationToken)
             ?? throw new AccountNotFoundException(id);
-        return new AccountDto(account.Id, account.AccountNumber, account.AccountName, account.Balance, account.CreatedAt);
     }
 
     public async Task<IReadOnlyList<TransactionDto>> GetTransactionsAsync(int? accountId, CancellationToken cancellationToken)
     {
-        IReadOnlyList<Transaction> transactions;
         if (accountId.HasValue)
         {
             if (!await accountRepository.ExistsAsync(accountId.Value, cancellationToken))
                 throw new AccountNotFoundException(accountId.Value);
-            transactions = await transactionRepository.GetForAccountAsync(accountId.Value, cancellationToken);
-        }
-        else
-        {
-            transactions = await transactionRepository.GetAllAsync(cancellationToken);
+            return await transactionRepository.GetForAccountAsync(accountId.Value, cancellationToken);
         }
 
-        return transactions.Select(ToDto).ToList();
+        return await transactionRepository.GetAllAsync(cancellationToken);
     }
 
     public Task<TransactionDto> DepositAsync(AccountAmountRequest request, CancellationToken cancellationToken)
@@ -54,9 +46,9 @@ public sealed class AtmService(
 
         var transfer = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            var source = await accountRepository.GetByIdAsync(request.SourceAccountId, token)
+            var source = await accountRepository.GetForUpdateAsync(request.SourceAccountId, token)
                 ?? throw new AccountNotFoundException(request.SourceAccountId);
-            var destination = await accountRepository.GetByIdAsync(request.DestinationAccountId, token)
+            var destination = await accountRepository.GetForUpdateAsync(request.DestinationAccountId, token)
                 ?? throw new AccountNotFoundException(request.DestinationAccountId);
 
             EnsureSufficientFunds(source, request.Amount);
@@ -77,7 +69,7 @@ public sealed class AtmService(
             return entry;
         }, cancellationToken);
 
-        return ToDto(transfer);
+        return transactionRepository.ToDto(transfer);
     }
 
     private async Task<TransactionDto> ExecuteAccountOperationAsync(AccountAmountRequest request, TransactionType type, CancellationToken cancellationToken)
@@ -85,7 +77,7 @@ public sealed class AtmService(
         ValidateAmount(request.Amount);
         var entry = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            var account = await accountRepository.GetByIdAsync(request.AccountId, token)
+            var account = await accountRepository.GetForUpdateAsync(request.AccountId, token)
                 ?? throw new AccountNotFoundException(request.AccountId);
 
             if (type == TransactionType.Withdrawal)
@@ -107,7 +99,7 @@ public sealed class AtmService(
             return transaction;
         }, cancellationToken);
 
-        return ToDto(entry);
+        return transactionRepository.ToDto(entry);
     }
 
     private static void ValidateAmount(decimal amount)
@@ -121,9 +113,4 @@ public sealed class AtmService(
         if (account.Balance < amount)
             throw new BusinessRuleException("Insufficient funds.");
     }
-
-    private static TransactionDto ToDto(Transaction transaction)
-        => new(transaction.Id, transaction.TransactionType, transaction.Amount, transaction.Description, transaction.CreatedAt,
-            transaction.SourceAccountId, transaction.SourceAccount?.AccountName,
-            transaction.DestinationAccountId, transaction.DestinationAccount?.AccountName);
 }
