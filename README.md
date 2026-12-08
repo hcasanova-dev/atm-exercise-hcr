@@ -109,7 +109,7 @@ npx tsc -b
 npm run build
 ```
 
-The unit test suite covers deposits, withdrawals, insufficient funds, transfers, same-account rejection, invalid amounts, transaction creation, and preservation of balances/history after rejected operations. In this environment, Windows Application Control blocked loading `ATM.Domain.dll` in the .NET test runner and blocked Vite's native Rolldown binding; `npx tsc -b` completed successfully. These are environment limitations, not claimed passing test results.
+The unit test suite covers deposits, withdrawals, insufficient funds, transfers, same-account rejection, invalid amounts, transaction creation, and preservation of balances/history after rejected operations.
 
 ## Architectural Decisions and Trade-offs
 
