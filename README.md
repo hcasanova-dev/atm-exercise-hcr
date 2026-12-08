@@ -79,6 +79,8 @@ All endpoints are under `/api`:
 | POST | `/transactions/withdraw` | Withdraw from an account |
 | POST | `/transactions/transfer` | Transfer between two different accounts |
 
+The [ATM.Api.http](src/ATM.Api/ATM.Api.http) file contains runnable examples for these endpoints. POST requests modify the local database.
+
 Example requests:
 
 ```json
@@ -121,7 +123,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run build` includes the TypeScript check. The .NET suite covers domain balance rules, deposits, withdrawals, insufficient funds, transfers, invalid amounts, transaction history, rollback after a persistence failure, and API error handling. The Playwright integration tests build and start the API with an isolated temporary SQLite database and exercise transaction history, rejected operations, and a failed refresh in a browser. The frontend-only browser test uses mocked API responses to check that account selection is preserved.
+`npm run build` includes the TypeScript check. The .NET suite covers domain balance rules, deposits, withdrawals, insufficient funds, transfers, invalid amounts, transaction history, rollback after a persistence failure, and API error handling. The Playwright integration tests build and start the API with an isolated temporary SQLite database and exercise transaction history, rejected operations, and a failed refresh in a browser. The frontend-only browser tests use mocked API responses to check account selection, loading failures and retry, and the displayed date.
 
 Playwright starts Vite on port `4173`; that port must be available. To use an existing Chromium-based browser instead of Playwright's downloaded Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable before running the tests.
 
@@ -136,4 +138,4 @@ Playwright starts Vite on port `4173`; that port must be available. To use an ex
 
 ## Limitations and Future Improvements
 
-Authentication, authorization, multi-user support, idempotency keys, richer audit logging, server-grade concurrency control, database migrations, and production deployment configuration are intentionally out of scope. Define and enforce monetary limits for transaction amounts and account balances, including safe handling of overflow and frontend numeric precision. The API currently allows any CORS origin for local development and should be restricted before deployment.
+Authentication, authorization, multi-user support, idempotency keys, richer audit logging, server-grade concurrency control, database migrations, and production deployment configuration are intentionally out of scope. Add pagination to transaction history so the API and frontend do not load all transactions at once. Define and enforce monetary limits for transaction amounts and account balances, including safe handling of overflow and frontend numeric precision. The API currently allows any CORS origin for local development and should be restricted before deployment.

@@ -1,6 +1,39 @@
 @ATM.Api_HostAddress = http://localhost:5172
 
-GET {{ATM.Api_HostAddress}}/weatherforecast/
+### Accounts
+GET {{ATM.Api_HostAddress}}/api/accounts
 Accept: application/json
 
-###
+### Account details
+GET {{ATM.Api_HostAddress}}/api/accounts/1
+Accept: application/json
+
+### Account transactions
+GET {{ATM.Api_HostAddress}}/api/accounts/1/transactions
+Accept: application/json
+
+### All transactions
+GET {{ATM.Api_HostAddress}}/api/transactions
+Accept: application/json
+
+### Deposit
+POST {{ATM.Api_HostAddress}}/api/transactions/deposit
+Content-Type: application/json
+
+{ "accountId": 1, "amount": 125.50, "description": "Cash deposit" }
+
+### Withdraw
+POST {{ATM.Api_HostAddress}}/api/transactions/withdraw
+Content-Type: application/json
+
+{ "accountId": 1, "amount": 40.00 }
+
+### Transfer
+POST {{ATM.Api_HostAddress}}/api/transactions/transfer
+Content-Type: application/json
+
+{ "sourceAccountId": 1, "destinationAccountId": 2, "amount": 200.00 }
+
+### Missing account
+GET {{ATM.Api_HostAddress}}/api/accounts/999
+Accept: application/json
