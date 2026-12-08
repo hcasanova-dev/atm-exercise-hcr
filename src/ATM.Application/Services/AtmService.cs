@@ -3,41 +3,41 @@ using ATM.Application.Interfaces;
 using ATM.Domain.Entities;
 using ATM.Domain.Enums;
 using ATM.Domain.Exceptions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ATM.Application.Services;
 
-public sealed class AtmService(IAtmDbContext db) : IAtmService
+public sealed class AtmService(
+    IAccountRepository accountRepository,
+    ITransactionRepository transactionRepository,
+    IAtmUnitOfWork unitOfWork) : IAtmService
 {
     public async Task<IReadOnlyList<AccountDto>> GetAccountsAsync(CancellationToken cancellationToken)
-        => await db.Accounts.AsNoTracking().OrderBy(account => account.Id)
+        => (await accountRepository.GetAllAsync(cancellationToken))
             .Select(account => new AccountDto(account.Id, account.AccountNumber, account.AccountName, account.Balance, account.CreatedAt))
-            .ToListAsync(cancellationToken);
+            .ToList();
 
     public async Task<AccountDto> GetAccountAsync(int id, CancellationToken cancellationToken)
-        => await db.Accounts.AsNoTracking().Where(account => account.Id == id)
-            .Select(account => new AccountDto(account.Id, account.AccountNumber, account.AccountName, account.Balance, account.CreatedAt))
-            .SingleOrDefaultAsync(cancellationToken)
+    {
+        var account = await accountRepository.GetByIdAsync(id, cancellationToken)
             ?? throw new AccountNotFoundException(id);
+        return new AccountDto(account.Id, account.AccountNumber, account.AccountName, account.Balance, account.CreatedAt);
+    }
 
     public async Task<IReadOnlyList<TransactionDto>> GetTransactionsAsync(int? accountId, CancellationToken cancellationToken)
     {
-        var query = db.Transactions.AsNoTracking()
-            .Include(transaction => transaction.SourceAccount)
-            .Include(transaction => transaction.DestinationAccount)
-            .AsQueryable();
-
+        IReadOnlyList<Transaction> transactions;
         if (accountId.HasValue)
         {
-            if (!await db.Accounts.AnyAsync(account => account.Id == accountId.Value, cancellationToken))
+            if (!await accountRepository.ExistsAsync(accountId.Value, cancellationToken))
                 throw new AccountNotFoundException(accountId.Value);
-
-            query = query.Where(transaction => transaction.SourceAccountId == accountId.Value || transaction.DestinationAccountId == accountId.Value);
+            transactions = await transactionRepository.GetForAccountAsync(accountId.Value, cancellationToken);
+        }
+        else
+        {
+            transactions = await transactionRepository.GetAllAsync(cancellationToken);
         }
 
-        return await query.OrderByDescending(transaction => transaction.CreatedAt)
-            .Select(transaction => ToDto(transaction))
-            .ToListAsync(cancellationToken);
+        return transactions.Select(ToDto).ToList();
     }
 
     public Task<TransactionDto> DepositAsync(AccountAmountRequest request, CancellationToken cancellationToken)
@@ -52,57 +52,61 @@ public sealed class AtmService(IAtmDbContext db) : IAtmService
         if (request.SourceAccountId == request.DestinationAccountId)
             throw new BusinessRuleException("Source and destination accounts must be different.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var source = await db.Accounts.SingleOrDefaultAsync(account => account.Id == request.SourceAccountId, cancellationToken)
-            ?? throw new AccountNotFoundException(request.SourceAccountId);
-        var destination = await db.Accounts.SingleOrDefaultAsync(account => account.Id == request.DestinationAccountId, cancellationToken)
-            ?? throw new AccountNotFoundException(request.DestinationAccountId);
-
-        EnsureSufficientFunds(source, request.Amount);
-        source.Balance -= request.Amount;
-        destination.Balance += request.Amount;
-        var transfer = new Transaction
+        var transfer = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            SourceAccountId = source.Id,
-            DestinationAccountId = destination.Id,
-            TransactionType = TransactionType.Transfer,
-            Amount = request.Amount,
-            Description = request.Description ?? $"Transfer from {source.AccountName} to {destination.AccountName}",
-            CreatedAt = DateTime.UtcNow
-        };
-        db.Transactions.Add(transfer);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        transfer.SourceAccount = source;
-        transfer.DestinationAccount = destination;
+            var source = await accountRepository.GetByIdAsync(request.SourceAccountId, token)
+                ?? throw new AccountNotFoundException(request.SourceAccountId);
+            var destination = await accountRepository.GetByIdAsync(request.DestinationAccountId, token)
+                ?? throw new AccountNotFoundException(request.DestinationAccountId);
+
+            EnsureSufficientFunds(source, request.Amount);
+            source.Balance -= request.Amount;
+            destination.Balance += request.Amount;
+            var entry = new Transaction
+            {
+                SourceAccountId = source.Id,
+                DestinationAccountId = destination.Id,
+                TransactionType = TransactionType.Transfer,
+                Amount = request.Amount,
+                Description = request.Description ?? $"Transfer from {source.AccountName} to {destination.AccountName}",
+                CreatedAt = DateTime.UtcNow,
+                SourceAccount = source,
+                DestinationAccount = destination
+            };
+            transactionRepository.Add(entry);
+            return entry;
+        }, cancellationToken);
+
         return ToDto(transfer);
     }
 
     private async Task<TransactionDto> ExecuteAccountOperationAsync(AccountAmountRequest request, TransactionType type, CancellationToken cancellationToken)
     {
         ValidateAmount(request.Amount);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var account = await db.Accounts.SingleOrDefaultAsync(item => item.Id == request.AccountId, cancellationToken)
-            ?? throw new AccountNotFoundException(request.AccountId);
-
-        if (type == TransactionType.Withdrawal)
-            EnsureSufficientFunds(account, request.Amount);
-
-        account.Balance += type == TransactionType.Deposit ? request.Amount : -request.Amount;
-        var entry = new Transaction
+        var entry = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            DestinationAccountId = type == TransactionType.Deposit ? account.Id : null,
-            SourceAccountId = type == TransactionType.Withdrawal ? account.Id : null,
-            TransactionType = type,
-            Amount = request.Amount,
-            Description = request.Description ?? $"{type} for {account.AccountName}",
-            CreatedAt = DateTime.UtcNow,
-            SourceAccount = type == TransactionType.Withdrawal ? account : null,
-            DestinationAccount = type == TransactionType.Deposit ? account : null
-        };
-        db.Transactions.Add(entry);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+            var account = await accountRepository.GetByIdAsync(request.AccountId, token)
+                ?? throw new AccountNotFoundException(request.AccountId);
+
+            if (type == TransactionType.Withdrawal)
+                EnsureSufficientFunds(account, request.Amount);
+
+            account.Balance += type == TransactionType.Deposit ? request.Amount : -request.Amount;
+            var transaction = new Transaction
+            {
+                DestinationAccountId = type == TransactionType.Deposit ? account.Id : null,
+                SourceAccountId = type == TransactionType.Withdrawal ? account.Id : null,
+                TransactionType = type,
+                Amount = request.Amount,
+                Description = request.Description ?? $"{type} for {account.AccountName}",
+                CreatedAt = DateTime.UtcNow,
+                SourceAccount = type == TransactionType.Withdrawal ? account : null,
+                DestinationAccount = type == TransactionType.Deposit ? account : null
+            };
+            transactionRepository.Add(transaction);
+            return transaction;
+        }, cancellationToken);
+
         return ToDto(entry);
     }
 

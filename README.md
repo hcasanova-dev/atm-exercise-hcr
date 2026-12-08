@@ -13,7 +13,7 @@ A single-user ATM web application for two USD accounts. It supports account bala
 
 ## Architecture
 
-The solution uses a pragmatic Clean Architecture split. `ATM.Domain` contains entities, enums, and business exceptions. `ATM.Application` contains DTOs, interfaces, and the financial use-case service. `ATM.Infrastructure` implements EF Core persistence, SQLite configuration, and idempotent seeding. `ATM.Api` contains controllers, dependency injection, CORS, startup, and centralized ProblemDetails error handling. The API depends on Application and Infrastructure; Domain remains independent of both.
+The solution uses a pragmatic Clean Architecture split. `ATM.Domain` contains entities, enums, and business exceptions. `ATM.Application` contains DTOs, repository and unit-of-work contracts, and the financial use-case service. `ATM.Infrastructure` implements those contracts with EF Core and SQLite, including transaction boundaries and idempotent seeding. Services depend on abstractions rather than `DbContext`. `ATM.Api` contains controllers, dependency injection, CORS, startup, and centralized ProblemDetails error handling. The API depends on Application and Infrastructure; Domain remains independent of both.
 
 ## Project Structure
 

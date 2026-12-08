@@ -12,7 +12,9 @@ public static class DependencyInjection
     {
         var connectionString = configuration.GetConnectionString("Atm") ?? "Data Source=atm.db";
         services.AddDbContext<AtmDbContext>(options => options.UseSqlite(connectionString));
-        services.AddScoped<IAtmDbContext>(provider => provider.GetRequiredService<AtmDbContext>());
+        services.AddScoped<IAccountRepository, AccountRepository>();
+        services.AddScoped<ITransactionRepository, TransactionRepository>();
+        services.AddScoped<IAtmUnitOfWork, AtmUnitOfWork>();
         return services;
     }
 }

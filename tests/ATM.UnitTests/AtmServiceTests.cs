@@ -1,5 +1,7 @@
 using ATM.Application.DTOs;
 using ATM.Application.Services;
+using ATM.Domain.Entities;
+using ATM.Domain.Enums;
 using ATM.Domain.Exceptions;
 using ATM.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -23,7 +25,7 @@ public sealed class AtmServiceTests : IAsyncLifetime
             new() { Id = 1, AccountNumber = "10000001", AccountName = "Checking", Balance = 1000m, CreatedAt = DateTime.UtcNow },
             new() { Id = 2, AccountNumber = "20000001", AccountName = "Savings", Balance = 2000m, CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
-        service = new AtmService(db);
+        service = new AtmService(new AccountRepository(db), new TransactionRepository(db), new AtmUnitOfWork(db));
     }
 
     public async Task DisposeAsync()
@@ -84,6 +86,40 @@ public sealed class AtmServiceTests : IAsyncLifetime
     {
         await Assert.ThrowsAsync<BusinessRuleException>(() => service.TransferAsync(new TransferRequest(1, 1, 10m, null), CancellationToken.None));
         Assert.Empty(await db.Transactions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task GetTransactions_orders_results_and_filters_by_account()
+    {
+        var deposit = new Transaction
+        {
+            DestinationAccountId = 1,
+            TransactionType = TransactionType.Deposit,
+            Amount = 50m,
+            Description = "Deposit",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+        var transfer = new Transaction
+        {
+            SourceAccountId = 1,
+            DestinationAccountId = 2,
+            TransactionType = TransactionType.Transfer,
+            Amount = 25m,
+            Description = "Transfer",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Transactions.AddRange(deposit, transfer);
+        await db.SaveChangesAsync();
+
+        var allTransactions = await service.GetTransactionsAsync(null, CancellationToken.None);
+        var savingsTransactions = await service.GetTransactionsAsync(2, CancellationToken.None);
+
+        Assert.Equal(new[] { transfer.Id, deposit.Id }, allTransactions.Select(transaction => transaction.Id));
+        Assert.Equal("Checking", allTransactions[0].SourceAccountName);
+        Assert.Equal("Savings", allTransactions[0].DestinationAccountName);
+        Assert.Single(savingsTransactions);
+        Assert.Equal(transfer.Id, savingsTransactions[0].Id);
+        await Assert.ThrowsAsync<AccountNotFoundException>(() => service.GetTransactionsAsync(99, CancellationToken.None));
     }
 
     [Theory]

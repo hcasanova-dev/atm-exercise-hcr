@@ -1,10 +1,9 @@
-using ATM.Application.Interfaces;
 using ATM.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ATM.Infrastructure.Persistence;
 
-public sealed class AtmDbContext(DbContextOptions<AtmDbContext> options) : DbContext(options), IAtmDbContext
+public sealed class AtmDbContext(DbContextOptions<AtmDbContext> options) : DbContext(options)
 {
     public DbSet<BankAccount> Accounts => Set<BankAccount>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
