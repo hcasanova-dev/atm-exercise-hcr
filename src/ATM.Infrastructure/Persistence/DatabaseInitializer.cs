@@ -12,8 +12,15 @@ public static class DatabaseInitializer
             return;
 
         db.Accounts.AddRange(
-            new BankAccount { AccountNumber = "10000001", AccountName = "Checking Account", Balance = 1000m, CreatedAt = DateTime.UtcNow },
-            new BankAccount { AccountNumber = "20000001", AccountName = "Savings Account", Balance = 2000m, CreatedAt = DateTime.UtcNow });
+            CreateAccount("10000001", "Checking Account", 1000m),
+            CreateAccount("20000001", "Savings Account", 2000m));
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static BankAccount CreateAccount(string number, string name, decimal openingBalance)
+    {
+        var account = new BankAccount { AccountNumber = number, AccountName = name, CreatedAt = DateTime.UtcNow };
+        account.Deposit(openingBalance);
+        return account;
     }
 }

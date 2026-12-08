@@ -13,7 +13,7 @@ A single-user ATM web application for two USD accounts. It supports account bala
 
 ## Architecture
 
-The solution uses a pragmatic Clean Architecture split. `ATM.Domain` contains entities, enums, and business exceptions. `ATM.Application` contains DTOs, repository and unit-of-work contracts, and the financial use-case service. `ATM.Infrastructure` implements those contracts with EF Core and SQLite, including DTO projection, transaction boundaries, and idempotent seeding. Repositories return DTOs for reads and tracked account entities for balance updates; services depend on abstractions rather than `DbContext`. `ATM.Api` contains controllers, dependency injection, CORS, startup, and centralized ProblemDetails error handling. The API depends on Application and Infrastructure; Domain remains independent of both.
+The solution uses a pragmatic Clean Architecture split. `ATM.Domain` contains entities, financial invariants, enums, and business exceptions. `ATM.Application` contains DTOs, separate query and write contracts, a transaction mapper contract, a unit-of-work contract, and the financial use-case service. `ATM.Infrastructure` implements those contracts with EF Core and SQLite, including DTO projection, transaction boundaries, and idempotent seeding. Queries return DTOs; write repositories return tracked account entities for balance updates. Services depend on abstractions rather than `DbContext`. `ATM.Api` contains controllers, dependency injection, CORS, startup, and centralized ProblemDetails error handling. The API depends on Application and Infrastructure; Domain remains independent of both.
 
 ## Project Structure
 
@@ -109,7 +109,7 @@ npx tsc -b
 npm run build
 ```
 
-The unit test suite covers deposits, withdrawals, insufficient funds, transfers, same-account rejection, invalid amounts, transaction creation, and preservation of balances/history after rejected operations.
+The test suite covers domain balance rules, deposits, withdrawals, insufficient funds, transfers, invalid amounts, transaction history, rollback after a persistence failure, and API error handling.
 
 ## Architectural Decisions and Trade-offs
 
@@ -117,7 +117,7 @@ The unit test suite covers deposits, withdrawals, insufficient funds, transfers,
 2. SQLite provides durable local persistence with no external service; production would use a server database and stronger concurrency controls.
 3. `decimal` with two-decimal validation avoids floating-point errors for money.
 4. Each operation uses an EF database transaction, and transfers update both accounts plus one history row before commit.
-5. Controllers are thin; DTOs and `AtmService` own use cases and business rules.
+5. Controllers are thin; `AtmService` orchestrates use cases and domain entities enforce financial rules.
 6. No secrets are required. Local databases, build outputs, IDE files, and environment files are ignored by Git.
 
 ## Limitations and Future Improvements

@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ATM.Api\ATM.Api.csproj" />
     <ProjectReference Include="..\..\src\ATM.Application\ATM.Application.csproj" />
     <ProjectReference Include="..\..\src\ATM.Infrastructure\ATM.Infrastructure.csproj" />
   </ItemGroup>

@@ -1,11 +1,15 @@
 using ATM.Application.DTOs;
+using ATM.Application.Interfaces;
 using ATM.Application.Services;
 using ATM.Domain.Entities;
 using ATM.Domain.Enums;
 using ATM.Domain.Exceptions;
+using ATM.Infrastructure;
 using ATM.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ATM.UnitTests;
 
@@ -21,17 +25,34 @@ public sealed class AtmServiceTests : IAsyncLifetime
         await connection.OpenAsync();
         db = new AtmDbContext(new DbContextOptionsBuilder<AtmDbContext>().UseSqlite(connection).Options);
         await db.Database.EnsureCreatedAsync();
+        var checking = new BankAccount { Id = 1, AccountNumber = "10000001", AccountName = "Checking", CreatedAt = DateTime.UtcNow };
+        var savings = new BankAccount { Id = 2, AccountNumber = "20000001", AccountName = "Savings", CreatedAt = DateTime.UtcNow };
+        checking.Deposit(1000m);
+        savings.Deposit(2000m);
         db.Accounts.AddRange(
-            new() { Id = 1, AccountNumber = "10000001", AccountName = "Checking", Balance = 1000m, CreatedAt = DateTime.UtcNow },
-            new() { Id = 2, AccountNumber = "20000001", AccountName = "Savings", Balance = 2000m, CreatedAt = DateTime.UtcNow });
+            checking,
+            savings);
         await db.SaveChangesAsync();
-        service = new AtmService(new AccountRepository(db), new TransactionRepository(db), new AtmUnitOfWork(db));
+        service = new AtmService(new AccountQueries(db), new AccountRepository(db), new TransactionQueries(db),
+            new TransactionRepository(db), new TransactionMapper(), new AtmUnitOfWork(db));
     }
 
     public async Task DisposeAsync()
     {
         await db.DisposeAsync();
         await connection.DisposeAsync();
+    }
+
+    [Fact]
+    public void Infrastructure_registers_service_dependencies()
+    {
+        var services = new ServiceCollection();
+        services.AddInfrastructure(new ConfigurationBuilder().Build());
+        services.AddScoped<IAtmService, AtmService>();
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<AtmService>(scope.ServiceProvider.GetRequiredService<IAtmService>());
     }
 
     [Fact]
@@ -117,6 +138,40 @@ public sealed class AtmServiceTests : IAsyncLifetime
         Assert.Equal(1000m, (await db.Accounts.FindAsync(1))!.Balance);
         Assert.Equal(2000m, (await db.Accounts.FindAsync(2))!.Balance);
         Assert.Empty(await db.Transactions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Unit_of_work_rolls_back_changes_saved_before_a_failure()
+    {
+        var accounts = new AccountRepository(db);
+        var transactions = new TransactionRepository(db);
+        var unitOfWork = new AtmUnitOfWork(db);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.ExecuteInTransactionAsync<int>(async token =>
+        {
+            var source = await accounts.GetForUpdateAsync(1, token);
+            var destination = await accounts.GetForUpdateAsync(2, token);
+            source!.Withdraw(100m);
+            destination!.Deposit(100m);
+            transactions.Add(new Transaction
+            {
+                SourceAccountId = 1,
+                DestinationAccountId = 2,
+                TransactionType = TransactionType.Transfer,
+                Amount = 100m,
+                Description = "Rollback test",
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync(token);
+            throw new InvalidOperationException("Simulated failure");
+        }, CancellationToken.None));
+
+        await using var verification = new AtmDbContext(new DbContextOptionsBuilder<AtmDbContext>().UseSqlite(connection).Options);
+        Assert.Equal(1000m, (await verification.Accounts.SingleAsync(account => account.Id == 1)).Balance);
+        Assert.Equal(2000m, (await verification.Accounts.SingleAsync(account => account.Id == 2)).Balance);
+        Assert.Empty(await verification.Transactions.ToListAsync());
+        Assert.Equal(1000m, (await accounts.GetForUpdateAsync(1, CancellationToken.None))!.Balance);
+        Assert.Equal(2000m, (await accounts.GetForUpdateAsync(2, CancellationToken.None))!.Balance);
     }
 
     [Fact]
