@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import './App.css'
 
@@ -28,6 +28,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json()
 }
 
+async function fetchData() {
+  const [accounts, transactions] = await Promise.all([request<Account[]>('/accounts'), request<ApiTransaction[]>('/transactions')])
+  return { accounts, transactions: transactions.map(toTransaction) }
+}
+
 function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -40,16 +45,21 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
 
-  const loadData = async () => {
-    const [loadedAccounts, loadedTransactions] = await Promise.all([request<Account[]>('/accounts'), request<ApiTransaction[]>('/transactions')])
-    const mappedTransactions = loadedTransactions.map(toTransaction)
+  const applyData = useCallback(({ accounts: loadedAccounts, transactions: loadedTransactions }: Awaited<ReturnType<typeof fetchData>>) => {
     setAccounts(loadedAccounts)
-    setTransactions(mappedTransactions)
-    if (!accountId && loadedAccounts[0]) setAccountId(String(loadedAccounts[0].id))
-    if (!destinationId && loadedAccounts[1]) setDestinationId(String(loadedAccounts[1].id))
-  }
+    setTransactions(loadedTransactions)
+    setAccountId(current => current || (loadedAccounts[0] ? String(loadedAccounts[0].id) : ''))
+    setDestinationId(current => current || (loadedAccounts[1] ? String(loadedAccounts[1].id) : ''))
+  }, [])
 
-  useEffect(() => { loadData().catch((reason: Error) => setError(reason.message)).finally(() => setLoading(false)) }, [])
+  useEffect(() => {
+    let active = true
+    fetchData()
+      .then(data => { if (active) applyData(data) })
+      .catch((reason: Error) => { if (active) setError(reason.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [applyData])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError(''); setMessage('')
@@ -63,7 +73,7 @@ function App() {
       setAmount('')
       setMessage(`${operation[0].toUpperCase()}${operation.slice(1)} completed.`)
       try {
-        await loadData()
+        applyData(await fetchData())
       } catch {
         setError('The transaction completed, but balances and history could not be refreshed. Refresh the page before making another transaction.')
       }
